@@ -1,0 +1,46 @@
+name: Change
+description: A bug, improvement or idea, written so a person or an agent can pick it up
+labels: []
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing, from the user's side
+      description: One or two sentences. Say what a person sees, not what the code does.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: Checkable outcomes. For a figure, say which figure and which screens must agree.
+      placeholder: "- [ ] ..."
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      description: What this change must not touch.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Web app, Docs, CI or deploy]
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: A screenshot, a failing input or the line of code, whichever shows it fastest. Made-up data only.
+  - type: textarea
+    id: links
+    attributes:
+      label: Links
+      description: Related issue.
+  - type: textarea
+    id: for-the-agent
+    attributes:
+      label: For the agent
+      description: Where to change it, how to verify it, risk (routine or critical) and size (S or M). See docs/runbooks/tickets.md.

@@ -79,6 +79,27 @@ install it. The process lives there; this repo holds the facts below.
    lesson that cost time goes into "Traps" below, in the same commit or the
    next one.
 
+## Tickets and automation
+
+Work found by an agent, or queued for one, goes through GitHub issues with
+the labels and lifecycle in [docs/runbooks/tickets.md](docs/runbooks/tickets.md):
+an agent files a `proposal` (`/flow:scan`), David marks it `ready`, an agent
+implements it (`/flow:implement-ticket`), and a critical change waits as a
+`needs-review` pull request that David merges. An agent never marks its own
+proposal `ready`. Any open issue labelled `pause-agents` stops every
+automation.
+
+## Reporting back
+
+When a session finishes a piece of work, its last message is a short report
+David can read in under a minute, from his side of the screen rather than
+the code's, under four headings, a few lines each, skipping any that are
+empty: **Outcome** (what changed for someone playing, or what was found),
+**State** (uncommitted, committed `<sha>`, pushed, CI green or red, deployed;
+the branch, PR or issue), **Left** (what isn't done, and who it waits on),
+**Caveats** (what wasn't verified: one browser only, no phone, no second
+player online). If something needs David's call, end with that one question.
+
 ## Workflow facts
 
 - **Design rules:** [DESIGN.md](DESIGN.md). **Design-system artifact:** none yet.
@@ -99,6 +120,41 @@ install it. The process lives there; this repo holds the facts below.
 - **Deploy runbook:** [docs/runbooks/deploy.md](docs/runbooks/deploy.md).
 - **Production:** https://top-rank-game.davidmoulin.com/ (no health endpoint;
   the page itself is the check).
+- **GitHub:** `davidmoulin250/top-rank-game`, default branch `main`. Agents
+  reach it with `gh api` (REST) only.
+- **Tickets:** [docs/runbooks/tickets.md](docs/runbooks/tickets.md): labels,
+  lifecycle, what counts as critical, who may merge what.
+- **Scan topics:** `.claude/scan-topics/` — `bugs` (`bug`), `ux` (`ux`). Each
+  runs as `/flow:scan <topic>`.
+- **Areas:** `area:web` (`index.html`, `app.js`, `net.js`, `config.js`,
+  `categories.js`, `styles.css`, `favicon.svg`), `area:docs` (`docs/`,
+  `DESIGN.md`, `*.md`), `area:ci` (`.github/`, `Dockerfile`, `nginx.conf`,
+  `.dockerignore`). Worked first: none, oldest first.
+- **CI that must pass:** `checks` (the syntax check of every `*.js`). It runs
+  on every pull request except one that changes only Markdown or `.claude/`
+  (`paths-ignore`), which runs no CI: treat that as green.
+- **Agents never run:** `/flow:deploy`, `docker build` or `docker push`, the
+  workflow by hand, anything in davidmoulin-infra, or anything that writes to
+  the Supabase projects.
+- **Docs agents keep true** (docs-drift, one a week in this order):
+  0. `AGENTS.md`
+  1. `docs/runbooks/tickets.md` and `.github/ISSUE_TEMPLATE/change.yml`
+  2. `docs/runbooks/deploy.md`
+  3. `DESIGN.md`
+  4. `.claude/scan-topics/*.md`
+- **Routines:** this repo shares rotating routines with five others
+  (aperometro, memoryreel, roost, trip-planner-pal, yearly-goal-tracker):
+  see "Scanners", "Implementer" and "Docs drift" in the tickets runbook.
+- **Notion:** David's shared "David Moulin's Space" workspace, used by all
+  the davidmoulin.com projects; reached through the Composio CLI with
+  `--account notion-davidmoulin`. There is no page for this project yet.
+  Strategy, research and weekly recaps only: code facts stay here, work items
+  in GitHub Issues. No user data goes to Notion or any other third-party
+  connector.
+- **Slack:** the shared "davidmoulin.com" workspace, through Composio
+  `--account slack-davidmoulin`: #all-davidmoulincom, #ideas (ideas not yet
+  tied to a project), #digest (the morning digest). Cloud routines don't post
+  to Slack.
 
 ## Commits
 
@@ -123,3 +179,9 @@ hand. CI builds them after the push, and if it goes red, fix it forward.
   `items.length`, so this works, but don't assume 10.
 - **CI skips pushes that touch only Markdown or `.claude/`** (`paths-ignore`),
   so a docs-only commit runs no checks and makes no image. That's intended.
+- **The host is the source of truth online.** Only the host picks categories
+  and starts each round; a guest who joins mid-game asks for a `snapshot` of
+  the totals and history, not of the round in progress.
+- **`.gitignore` ignores everything in `.claude/` except what it lists**
+  (`settings.json`, `scan-topics/`). A new shared file there needs its own
+  `!` line, or it is never committed and cloud routines never see it.
