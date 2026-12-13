@@ -147,7 +147,10 @@ player online). If something needs David's call, end with that one question.
   see "Scanners", "Implementer" and "Docs drift" in the tickets runbook.
 - **Notion:** David's shared "David Moulin's Space" workspace, used by all
   the davidmoulin.com projects; reached through the Composio CLI with
-  `--account notion-davidmoulin`. Its page there is "Top 10 Showdown" (`435541e9-d5d3-805f-915a-f36264615a38`).
+  `--account notion-davidmoulin`. Its page there is "Top 10 Showdown" (`435541e9-d5d3-8116-97e3-dabfcfa9d9a4`), under the
+  "davidmoulin.com" page (`435541e9-d5d3-8000-bda1-e97ac9503caa`), beside the
+  shared "Weekly recaps" (`435541e9-d5d3-8180-96c3-f21551c4f2ed`; Project = Top 10 Showdown)
+  and "Ideas and feedback" (`435541e9-d5d3-8104-bd93-f2faeb0ac85a`) databases.
   Strategy, research and weekly recaps only: code facts stay here, work items
   in GitHub Issues. No user data goes to Notion or any other third-party
   connector.
