@@ -1,0 +1,77 @@
+name: Tell Slack
+
+# What the agents do on GitHub reaches David's Slack the moment it happens,
+# with buttons where he decides: a new proposal gets Mark ready and Close, a
+# pull request waiting for him gets Merge. A press goes to the AllInFinance
+# API's /integrations/slack/actions, which checks it and makes the GitHub call
+# (api/src/domains/slack). Without the SLACK_BOT_TOKEN secret this skips.
+
+on:
+  issues:
+    types: [opened, labeled]
+  pull_request:
+    types: [opened, labeled, closed]
+
+permissions:
+  contents: read
+
+jobs:
+  tell:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post
+        env:
+          TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          NEEDS_YOU: ${{ vars.SLACK_CH_NEEDS_YOU }}
+          AGENTS: ${{ vars.SLACK_CH_AGENTS }}
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+          REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_URL: ${{ github.event.issue.html_url }}
+          ISSUE_LABELS: ${{ join(github.event.issue.labels.*.name, ',') }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          PR_MERGED: ${{ github.event.pull_request.merged }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::notice::SLACK_BOT_TOKEN is not set; nothing posted"; exit 0; fi
+          app=${REPO#*/}
+          post() { # channel, text, buttons json (may be [])
+            jq -n --arg ch "$1" --arg text "$2" --argjson buttons "$3" '{
+              channel: $ch, text: $text, unfurl_links: false,
+              blocks: ([{type: "section", text: {type: "mrkdwn", text: $text}}]
+                       + (if ($buttons | length) > 0 then [{type: "actions", elements: $buttons}] else [] end))
+            }' | curl -fsS -X POST https://slack.com/api/chat.postMessage \
+                   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json; charset=utf-8' \
+                   --data @- | jq -e '.ok' >/dev/null || echo "::warning::Slack refused the message"
+          }
+          button() { # label, action, number, style
+            jq -n --arg t "$1" --arg v "$2|$REPO|$3" --arg s "$4" \
+              '{type: "button", text: {type: "plain_text", text: $t}, value: $v} + (if $s == "" then {} else {style: $s} end)'
+          }
+          case "$EVENT/$ACTION" in
+            issues/opened)
+              case ",$ISSUE_LABELS," in
+                *,proposal,*)
+                  b=$(jq -s . <(button "Mark ready" ready "$ISSUE_NUMBER" primary) <(button "Close" close "$ISSUE_NUMBER" danger))
+                  post "$NEEDS_YOU" "*$app* — new proposal: <$ISSUE_URL|#$ISSUE_NUMBER $ISSUE_TITLE>. Mark it ready to have it built, or close it." "$b" ;;
+              esac ;;
+            issues/labeled)
+              case "$LABEL" in
+                pause-agents) post "$NEEDS_YOU" "*$app* — agents are paused by <$ISSUE_URL|#$ISSUE_NUMBER>. Close it or remove the label to resume." "[]" ;;
+                needs-review) post "$NEEDS_YOU" "*$app* — <$ISSUE_URL|#$ISSUE_NUMBER $ISSUE_TITLE> waits for you." "[]" ;;
+              esac ;;
+            pull_request/labeled)
+              if [ "$LABEL" = needs-review ]; then
+                b=$(jq -s . <(button "Merge" merge "$PR_NUMBER" primary))
+                post "$NEEDS_YOU" "*$app* — <$PR_URL|PR #$PR_NUMBER $PR_TITLE> waits for your merge. It deploys once merged and its checks pass." "$b"
+              fi ;;
+            pull_request/opened)
+              case ",$PR_LABELS," in *,agent,*) post "$AGENTS" "*$app* — opened <$PR_URL|PR #$PR_NUMBER $PR_TITLE>" "[]" ;; esac ;;
+            pull_request/closed)
+              if [ "$PR_MERGED" = true ]; then post "$AGENTS" "*$app* — merged <$PR_URL|PR #$PR_NUMBER $PR_TITLE>" "[]"; fi ;;
+          esac

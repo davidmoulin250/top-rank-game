@@ -75,3 +75,25 @@ jobs:
           code=${PIPESTATUS[0]}
           { echo "### Release top-rank-game ${{ steps.commit.outputs.sha }}"; echo '```'; cat release.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $code
+
+      - name: Tell Slack
+        if: always() && steps.key.outputs.ready == 'true'
+        env:
+          TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          RELEASES: ${{ vars.SLACK_CH_RELEASES }}
+          PROD: ${{ vars.SLACK_CH_PROD }}
+          OUTCOME: ${{ job.status }}
+          SHA: ${{ steps.commit.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          [ -n "$TOKEN" ] || exit 0
+          app=${REPO#*/}
+          subject=$(git log -1 --format=%s "$SHA" 2>/dev/null || echo "$SHA")
+          if grep -q "released sha-" release.log 2>/dev/null; then ch=$RELEASES; text="*$app* — released \`$SHA\`: $subject (<$RUN_URL|log>)"
+          elif grep -q "already running" release.log 2>/dev/null; then exit 0
+          elif grep -q "rolled back" release.log 2>/dev/null; then ch=$PROD; text="*$app* — release \`$SHA\` failed its smoke check and was rolled back (<$RUN_URL|log>)"
+          else ch=$PROD; text="*$app* — release \`$SHA\` stopped: $OUTCOME (<$RUN_URL|log>)"; fi
+          jq -n --arg ch "$ch" --arg text "$text" '{channel: $ch, text: $text, unfurl_links: false}' \
+            | curl -fsS -X POST https://slack.com/api/chat.postMessage -H "Authorization: Bearer $TOKEN" \
+                -H 'Content-Type: application/json; charset=utf-8' --data @- >/dev/null || true
