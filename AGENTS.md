@@ -155,9 +155,13 @@ player online). If something needs David's call, end with that one question.
   in GitHub Issues. No user data goes to Notion or any other third-party
   connector.
 - **Slack:** the shared "davidmoulin.com" workspace, through Composio
-  `--account slack-davidmoulin`: #all-davidmoulincom, #ideas (ideas not yet
-  tied to a project), #digest (the morning digest). Cloud routines don't post
-  to Slack.
+  `--account slack-davidmoulin`, shared by the six projects: #needs-you (only what
+  waits on David), #agents (what the agents did), #prod (a site's status
+  changed), #releases (what shipped), #weekly (the Sunday recap), #ideas
+  (ideas not yet tied to a project), #digest (the morning digest across every
+  project). Messages there start with the project's name. Laptop tasks post
+  them (`slack-relay` every two hours, `davidmoulin-weekly-recap` on Sundays);
+  cloud routines don't post to Slack.
 
 ## Commits
 
