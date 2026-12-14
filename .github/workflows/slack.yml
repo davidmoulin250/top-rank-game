@@ -1,10 +1,14 @@
 name: Tell Slack
 
 # What the agents do on GitHub reaches David's Slack the moment it happens,
-# with buttons where he decides: a new proposal gets Mark ready and Close, a
-# pull request waiting for him gets Merge. A press goes to the AllInFinance
-# API's /integrations/slack/actions, which checks it and makes the GitHub call
-# (api/src/domains/slack). Without the SLACK_BOT_TOKEN secret this skips.
+# and each ticket tells its whole story in one thread: the proposal opens it
+# in #needs-you (Mark ready, Close), and every later step for that ticket
+# replies under it — the implementer starting, its pull request, a merge that
+# waits for David (Merge, also shown in the channel), the merge, and the
+# release (from deploy.yml). The thread is remembered as a hidden marker in a
+# comment on the issue. #agents keeps a one-line log of agent pull requests.
+# A button press goes to the AllInFinance API's /integrations/slack/actions
+# (one endpoint for every repo). Without SLACK_BOT_TOKEN this skips.
 
 on:
   issues:
@@ -14,6 +18,8 @@ on:
 
 permissions:
   contents: read
+  issues: write
+  pull-requests: read
 
 jobs:
   tell:
@@ -22,6 +28,7 @@ jobs:
       - name: Post
         env:
           TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           NEEDS_YOU: ${{ vars.SLACK_CH_NEEDS_YOU }}
           AGENTS: ${{ vars.SLACK_CH_AGENTS }}
           EVENT: ${{ github.event_name }}
@@ -35,43 +42,79 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_BODY: ${{ github.event.pull_request.body }}
           PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
           PR_MERGED: ${{ github.event.pull_request.merged }}
         run: |
           if [ -z "$TOKEN" ]; then echo "::notice::SLACK_BOT_TOKEN is not set; nothing posted"; exit 0; fi
           app=${REPO#*/}
-          post() { # channel, text, buttons json (may be [])
-            jq -n --arg ch "$1" --arg text "$2" --argjson buttons "$3" '{
+
+          # post <channel> <text> <buttons json> [thread ts] [broadcast] -> prints the message ts
+          post() {
+            jq -n --arg ch "$1" --arg text "$2" --argjson buttons "$3" --arg th "${4:-}" --arg bc "${5:-}" '{
               channel: $ch, text: $text, unfurl_links: false,
               blocks: ([{type: "section", text: {type: "mrkdwn", text: $text}}]
                        + (if ($buttons | length) > 0 then [{type: "actions", elements: $buttons}] else [] end))
-            }' | curl -fsS -X POST https://slack.com/api/chat.postMessage \
-                   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json; charset=utf-8' \
-                   --data @- | jq -e '.ok' >/dev/null || echo "::warning::Slack refused the message"
+            } + (if $th == "" then {} else {thread_ts: $th} end)
+              + (if $bc == "" then {} else {reply_broadcast: true} end)' \
+            | curl -fsS -X POST https://slack.com/api/chat.postMessage \
+                -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json; charset=utf-8' --data @- \
+            | jq -r 'if .ok then .ts else empty end' || true
           }
           button() { # label, action, number, style
             jq -n --arg t "$1" --arg v "$2|$REPO|$3" --arg s "$4" \
               '{type: "button", text: {type: "plain_text", text: $t}, value: $v} + (if $s == "" then {} else {style: $s} end)'
           }
+          # The ticket's thread, as "<channel> <ts>", from the marker its first post left.
+          thread_of() {
+            gh api "repos/$REPO/issues/$1/comments" --paginate --jq '.[].body' 2>/dev/null \
+              | grep -oE 'slack-thread:[A-Z0-9]+:[0-9]+\.[0-9]+' | tail -1 | tr ':' ' ' | cut -d' ' -f2-
+          }
+          remember() { # issue, channel, ts
+            [ -n "$3" ] && gh api "repos/$REPO/issues/$1/comments" \
+              -f body="Slack thread for this ticket. <!-- slack-thread:$2:$3 -->" >/dev/null
+          }
+          # A reply in the ticket's thread when it has one; otherwise a new message in the channel.
+          tell() { # issue, text, buttons, broadcast, fallback channel
+            local th; th=$(thread_of "$1")
+            if [ -n "$th" ]; then post "${th% *}" "$2" "$3" "${th#* }" "$4" >/dev/null
+            elif [ -n "$5" ]; then post "$5" "$2" "$3" >/dev/null; fi
+          }
+          linked_issue() { grep -oiE '(close[sd]?|fix(e[sd])?|resolve[sd]?) +#[0-9]+' <<< "$PR_BODY" | head -1 | grep -oE '[0-9]+$' || true; }
+
           case "$EVENT/$ACTION" in
             issues/opened)
               case ",$ISSUE_LABELS," in
                 *,proposal,*)
                   b=$(jq -s . <(button "Mark ready" ready "$ISSUE_NUMBER" primary) <(button "Close" close "$ISSUE_NUMBER" danger))
-                  post "$NEEDS_YOU" "*$app* — new proposal: <$ISSUE_URL|#$ISSUE_NUMBER $ISSUE_TITLE>. Mark it ready to have it built, or close it." "$b" ;;
+                  ts=$(post "$NEEDS_YOU" "*$app* — new proposal: <$ISSUE_URL|#$ISSUE_NUMBER $ISSUE_TITLE>. Mark it ready to have it built, or close it." "$b")
+                  remember "$ISSUE_NUMBER" "$NEEDS_YOU" "$ts" ;;
               esac ;;
             issues/labeled)
               case "$LABEL" in
-                pause-agents) post "$NEEDS_YOU" "*$app* — agents are paused by <$ISSUE_URL|#$ISSUE_NUMBER>. Close it or remove the label to resume." "[]" ;;
-                needs-review) post "$NEEDS_YOU" "*$app* — <$ISSUE_URL|#$ISSUE_NUMBER $ISSUE_TITLE> waits for you." "[]" ;;
+                in-progress) tell "$ISSUE_NUMBER" "The implementer started on it." "[]" "" "" ;;
+                design-ready)
+                  b=$(jq -s . <(button "Build it" ready "$ISSUE_NUMBER" primary))
+                  tell "$ISSUE_NUMBER" "The design is drawn on the canvas: the before and after are on <$ISSUE_URL|#$ISSUE_NUMBER>. Build it, or comment on the issue to change it." "$b" "" "$NEEDS_YOU" ;;
+                needs-review) tell "$ISSUE_NUMBER" "*$app* — <$ISSUE_URL|#$ISSUE_NUMBER $ISSUE_TITLE> waits for you." "[]" broadcast "$NEEDS_YOU" ;;
+                pause-agents) post "$NEEDS_YOU" "*$app* — agents are paused by <$ISSUE_URL|#$ISSUE_NUMBER>. Close it or remove the label to resume." "[]" >/dev/null ;;
               esac ;;
+            pull_request/opened)
+              n=$(linked_issue)
+              case ",$PR_LABELS," in *,agent,*) post "$AGENTS" "*$app* — opened <$PR_URL|PR #$PR_NUMBER $PR_TITLE>" "[]" >/dev/null ;; esac
+              [ -n "$n" ] && tell "$n" "Opened <$PR_URL|PR #$PR_NUMBER $PR_TITLE>; it merges itself once its checks pass unless it needs you." "[]" "" "" ;;
             pull_request/labeled)
               if [ "$LABEL" = needs-review ]; then
+                n=$(linked_issue)
                 b=$(jq -s . <(button "Merge" merge "$PR_NUMBER" primary))
-                post "$NEEDS_YOU" "*$app* — <$PR_URL|PR #$PR_NUMBER $PR_TITLE> waits for your merge. It deploys once merged and its checks pass." "$b"
+                text="*$app* — <$PR_URL|PR #$PR_NUMBER $PR_TITLE> waits for your merge. It deploys once merged and its checks pass."
+                if [ -n "$n" ] && [ -n "$(thread_of "$n")" ]; then tell "$n" "$text" "$b" broadcast ""
+                else post "$NEEDS_YOU" "$text" "$b" >/dev/null; fi
               fi ;;
-            pull_request/opened)
-              case ",$PR_LABELS," in *,agent,*) post "$AGENTS" "*$app* — opened <$PR_URL|PR #$PR_NUMBER $PR_TITLE>" "[]" ;; esac ;;
             pull_request/closed)
-              if [ "$PR_MERGED" = true ]; then post "$AGENTS" "*$app* — merged <$PR_URL|PR #$PR_NUMBER $PR_TITLE>" "[]"; fi ;;
+              if [ "$PR_MERGED" = true ]; then
+                case ",$PR_LABELS," in *,agent,*) post "$AGENTS" "*$app* — merged <$PR_URL|PR #$PR_NUMBER $PR_TITLE>" "[]" >/dev/null ;; esac
+                n=$(linked_issue)
+                [ -n "$n" ] && tell "$n" "Merged <$PR_URL|PR #$PR_NUMBER>. It goes to production once its checks pass." "[]" "" ""
+              fi ;;
           esac
