@@ -92,6 +92,20 @@ turn. It fixes only facts the code settles (paths, commands, names, counts),
 never a rule or a decision. Its pull request is docs-only, so it is Tier 0 and
 merges itself; any other file in the diff makes it `needs-review`.
 
+## Nightly hygiene
+
+`/flow:hygiene` makes at most one small pull request a night, rotating between
+a missing test for a pure module, dead code and a stale comment. It runs from
+one shared routine, "davidmoulin.com hygiene", at 3am Chicago, on one of seven
+repos a night in turn (bonhuis, aperometro, memoryreel, top-rank-game,
+trip-planner-pal, yearly-goal-tracker, roost), so each gets one night a week.
+Behaviour never changes. Tests or docs only is Tier 0 (labelled `tier-0`) and
+merges itself once `checks` is green; anything else waits as `needs-review`,
+one at a time. A test that fails against today's code is filed as a `bug`
+proposal, never fixed there. There are no tests here, so every hygiene pull
+request changes code and waits as `needs-review`. AGENTS.md's "Hygiene" line
+says what it leaves alone here.
+
 ## Who may merge what
 
 Two kinds of agent pull request, two rules:

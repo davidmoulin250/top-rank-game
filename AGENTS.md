@@ -133,6 +133,13 @@ player online). If something needs David's call, end with that one question.
 - **CI that must pass:** `checks` (the syntax check of every `*.js`). It runs
   on every pull request except one that changes only Markdown or `.claude/`
   (`paths-ignore`), which runs no CI: treat that as green.
+- **Hygiene:** the shared "davidmoulin.com hygiene" routine works here one
+  night a week (tickets.md, "Nightly hygiene"). There is no test runner, and
+  adding one is a new dependency, so on a `tests` night it does `comments`
+  instead, and every hygiene pull request changes code and waits as
+  `needs-review` (Tier 0 here is docs only). It never deletes a whole file,
+  which would mean editing the `Dockerfile`. Never touched: `categories.js`
+  (hand-edited content, not code).
 - **Agents never run:** `/flow:deploy`, `docker build` or `docker push`, the
   workflow by hand, anything in davidmoulin-infra, or anything that writes to
   the Supabase projects.
@@ -144,7 +151,8 @@ player online). If something needs David's call, end with that one question.
   4. `.claude/scan-topics/*.md`
 - **Routines:** this repo shares rotating routines with five others
   (aperometro, memoryreel, roost, trip-planner-pal, yearly-goal-tracker):
-  see "Scanners", "Implementer" and "Docs drift" in the tickets runbook.
+  see "Scanners", "Implementer", "Docs drift" and "Nightly hygiene" in
+  the tickets runbook.
 - **Notion:** David's shared "David Moulin's Space" workspace, used by all
   the davidmoulin.com projects; reached through the Composio CLI with
   `--account notion-davidmoulin`. Its page there is "Top 10 Showdown" (`435541e9-d5d3-8116-97e3-dabfcfa9d9a4`), under the
