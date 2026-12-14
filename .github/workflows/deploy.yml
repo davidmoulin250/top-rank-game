@@ -1,0 +1,111 @@
+name: Deploy to production
+
+# Every push to main whose checks pass and whose images are built is released
+# to production, with a backup first and an automatic rollback if the smoke check fails
+# (davidmoulin-infra deploy/release-app.sh, run through a deploy key that can
+# run nothing else). One exception waits for David: a migration that changes or removes stored data.
+# Docs-only pushes build no images, so they never get here.
+
+on:
+  workflow_run:
+    workflows: ["Build"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Commit to release (7 characters); its images must exist"
+        required: true
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Which commit
+        id: commit
+        env:
+          DISPATCHED: ${{ inputs.sha }}
+          BUILT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          full="${DISPATCHED:-$BUILT}"
+          echo "sha=${full:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Deploy key
+        id: key
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::notice::DEPLOY_SSH_KEY is not set yet, so nothing was released"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host prod\n  HostName %s\n  User david\n  IdentityFile ~/.ssh/deploy\n  IdentitiesOnly yes\n' "${{ vars.DEPLOY_HOST }}" > ~/.ssh/config
+
+      - name: What runs now
+        if: steps.key.outputs.ready == 'true'
+        id: current
+        run: echo "sha=$(ssh prod current top-rank-game)" >> "$GITHUB_OUTPUT"
+
+      # A migration that changes or removes stored data waits for David
+      # (AGENTS.md, Stop and ask). Additive ones release on their own.
+      - name: Migration guard
+        if: steps.key.outputs.ready == 'true'
+        id: guard
+        env:
+          FROM: ${{ steps.current.outputs.sha }}
+          TO: ${{ steps.commit.outputs.sha }}
+        run: |
+          if ! git cat-file -e "$FROM^{commit}" 2>/dev/null; then
+            echo "reason=production runs $FROM, which this repo doesn't know" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --name-only --diff-filter=AM "$FROM" "$TO" -- and push image	-)
+          [ -z "$files" ] && exit 0
+          hits=$(grep -liE 'drop_table|drop_column|alter_column|rename_table|drop_constraint|op\.execute|bulk_insert|DROP |ALTER COLUMN|RENAME |DELETE |UPDATE ' $files || true)
+          if [ -n "$hits" ]; then
+            echo "reason=migration changes stored data: $(echo $hits | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Wait for David
+        if: steps.key.outputs.ready == 'true' && steps.guard.outputs.reason != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REASON: ${{ steps.guard.outputs.reason }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          gh api repos/${{ github.repository }}/issues -f title="Production waits for you: release $SHA" \
+            -f body="Automatic release of \`$SHA\` stopped: $REASON. Production still runs \`${{ steps.current.outputs.sha }}\`. Deploy it yourself after checking the migration, or re-run this workflow with that sha." \
+            -f 'labels[]=needs-review' --jq .html_url
+          echo "::error::$REASON"
+          exit 1
+
+      - name: Release
+        if: steps.key.outputs.ready == 'true' && steps.guard.outputs.reason == ''
+        run: |
+          ssh prod "release top-rank-game ${{ steps.commit.outputs.sha }}" 2>&1 | tee release.log
+          code=${PIPESTATUS[0]}
+          { echo "### Release top-rank-game ${{ steps.commit.outputs.sha }}"; echo '```'; cat release.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $code
