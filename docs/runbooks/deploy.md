@@ -12,11 +12,8 @@ own: `.github/workflows/deploy.yml` runs after the image build and calls
 `~/bin/release-app.sh` on the host (source: davidmoulin-infra
 `deploy/release-app.sh`, app `top-rank-game`) through a deploy key that can run
 nothing else. It does the steps below unattended: rollback point, disk check,
-backup, pull, migrate, release, smoke, and a rollback to the previous images if the
-smoke check fails.
-
-A migration that changes or removes stored data stops it: the workflow opens a
-`needs-review` issue and leaves production as it was; deploy that one by hand.
+pull, release, smoke, and a rollback to the previous image if the smoke
+check fails. There is no database or migration.
 To re-release or roll back, run the workflow from the Actions tab with a sha
 whose images exist. Without the `DEPLOY_SSH_KEY` secret it skips with a notice.
 
