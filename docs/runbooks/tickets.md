@@ -125,28 +125,22 @@ Anything but `0` means stop.
 
 ## What counts as critical
 
-A migration or anything else touching stored data, auth or encryption, how a
-money figure is computed, a new dependency, CI or deploy config, or anything
-that deletes or cannot be undone. In Top 10 Showdown also:
+Kept short on purpose (David, 14 Dec 2026: merge without asking unless it is
+really necessary): a migration that changes or removes stored data, auth,
+encryption or secrets, a new dependency, CI or deploy config, or anything
+that deletes data or cannot be undone. When unsure whether it is one of
+those, it is critical.
 
-- the online protocol: `net.js`, the message names and fields sent between
-  host and guest in `app.js`, and `PROTOCOL_VERSION` in `config.js`. An old
-  page and a new one can share a room for minutes after a release;
-- `config.js`: the Supabase addresses and keys, and which project a hostname
-  uses (dev or prod);
-- anything that makes a client write to Supabase beyond the broadcast channel;
-- how a score is worked out: the points per rank, what counts as a match
-  (`normalize`, aliases), the target score, and who wins;
-- anything that changes what two players see at the same time: round start
-  and the shared clock, who picks the category, results, the final screen;
-- the Dockerfile, `nginx.conf`, `.dockerignore` and the workflow: `checks`
-  only parses the scripts, so a mistake there is not caught before it ships;
-- a change to many lists in `categories.js` at once (more than a handful of
-  lists or any rename of an `id`: an `id` is how a round names its list over
-  the wire and in a saved game).
+In Top 10 Showdown that means: `config.js`'s Supabase keys and which project
+a hostname uses (secrets); anything that makes a client write to Supabase
+beyond the broadcast channel; and the Dockerfile, `nginx.conf`,
+`.dockerignore` and the workflow (deploy config). A change to the online
+protocol (`net.js`, the messages in `app.js`) bumps `PROTOCOL_VERSION`, so an
+old and a new page can't share a room; with that bump it is routine.
 
-When unsure, it is critical. A pull request that changes only Markdown or
-`.claude/` runs no CI (the workflow's `paths-ignore`); that counts as green.
+Everything else merges itself once CI is green, including an additive
+migration and a change to how a score is computed, as long as a test named
+for the rule proves the new score (there is no test runner yet, so such a change waits until there is). A pull request that changes only Markdown or `.claude/` runs no CI (the workflow's `paths-ignore`); that counts as green.
 
 The scanner labels it when filing, and the implementing agent checks again
 against the actual diff: a routine ticket that turns into a critical change
